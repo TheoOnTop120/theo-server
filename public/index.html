@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%96%A5%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<title>Theo Server</title>
+<meta name="description" content="Theo Server : mes services auto-hébergés et leur état en direct.">
+</head>
+<body data-page="home">
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">🖥️</span><span data-sitename>Theo Server</span></a>
+    <nav aria-label="Navigation principale">
+      <a href="/" aria-current="page">Accueil</a>
+      <a href="/demande">Demander un film</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <div class="wrap">
+    <h1 data-sitename>Theo Server</h1>
+    <p class="lead" id="tagline">Mes services auto-hébergés, tous au même endroit.</p>
+    <div class="summary" id="summary"><span class="status" data-state="unknown" aria-hidden="true"></span>Vérification en cours…</div>
+    <section aria-label="Services">
+      <div class="grid" id="services" aria-live="polite"></div>
+    </section>
+    <section class="cta" aria-label="Demande de film">
+      <div>
+        <h2>🎬 Un film manque sur Jellyfin ?</h2>
+        <p>Dis-moi son titre, je l'ajoute dès que possible.</p>
+      </div>
+      <a class="btn" href="/demande">Demander un film</a>
+    </section>
+  </div>
+</main>
+<footer><div class="wrap"><span><span data-sitename>Theo Server</span> · auto-hébergé</span><span>theoserver.duckdns.org</span></div></footer>
+<script src="/app.js"></script>
+</body>
+</html>

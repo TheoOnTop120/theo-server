@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%96%A5%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<title>Demander un film · Theo Server</title>
+</head>
+<body data-page="request">
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">🖥️</span><span data-sitename>Theo Server</span></a>
+    <nav aria-label="Navigation principale">
+      <a href="/">Accueil</a>
+      <a href="/demande" aria-current="page">Demander un film</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <div class="wrap">
+    <h1>Demander un film</h1>
+    <p class="lead">Il manque un film sur Jellyfin ? Écris son titre ci-dessous : ta demande m'arrive directement par mail.</p>
+    <form id="film-form" novalidate>
+      <div class="row">
+        <label><span>Titre du film</span>
+          <input name="title" type="text" required maxlength="120" autocomplete="off" placeholder="Ex. Interstellar">
+        </label>
+        <label><span>Année <small>(facultatif)</small></span>
+          <input name="year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="2014">
+        </label>
+      </div>
+      <label><span>Ton prénom <small>(facultatif)</small></span>
+        <input name="name" type="text" maxlength="60" autocomplete="off" placeholder="Pour que je sache qui demande">
+      </label>
+      <label><span>Précision <small>(facultatif)</small></span>
+        <textarea name="note" maxlength="300" placeholder="Version, langue, sous-titres…"></textarea>
+      </label>
+      <div class="hp" aria-hidden="true">
+        <label>Ne pas remplir <input name="website" type="text" tabindex="-1" autocomplete="off"></label>
+      </div>
+      <div id="film-msg" class="msg" role="status" hidden></div>
+      <div><button class="btn" type="submit">Envoyer la demande</button></div>
+    </form>
+  </div>
+</main>
+<footer><div class="wrap"><span><span data-sitename>Theo Server</span> · auto-hébergé</span><span>theoserver.duckdns.org</span></div></footer>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+{
+  "siteName": "Theo Server",
+  "tagline": "Mes services auto-hébergés, tous au même endroit.",
+  "services": [
+    {
+      "id": "jellyfin",
+      "name": "Jellyfin",
+      "icon": "🎬",
+      "color": "#8b5cf6",
+      "short": "Films et séries en streaming.",
+      "description": "Jellyfin est ma médiathèque personnelle : films, séries et musique accessibles depuis n'importe quel appareil, sans publicité. Connecte-toi avec ton compte pour regarder. Il manque un film ? Fais une demande et je l'ajoute dès que possible.",
+      "url": "https://jellyfin.theoserver.duckdns.org",
+      "check": "http://jellyfin:8096/health",
+      "action": { "label": "Demander un film", "href": "/demande" }
+    },
+    {
+      "id": "code",
+      "name": "Code Server",
+      "icon": "💻",
+      "color": "#3b82f6",
+      "short": "VS Code dans le navigateur.",
+      "description": "Code Server est un VS Code hébergé chez moi : je peux coder depuis n'importe quel navigateur, avec mes projets et mon environnement toujours prêts. Accès réservé.",
+      "url": "https://code.theoserver.duckdns.org",
+      "check": "http://code-server:8080/healthz"
+    },
+    {
+      "id": "chromium",
+      "name": "Chromium distant",
+      "icon": "🌐",
+      "color": "#f59e0b",
+      "short": "Un navigateur hébergé chez moi.",
+      "description": "Un navigateur Chromium qui tourne sur mon réseau local et s'affiche dans ton navigateur. Pratique pour accéder à des pages internes (comme la box) depuis l'extérieur. Accès réservé.",
+      "url": "https://chrome.theoserver.duckdns.org",
+      "check": "http://chromium:3000"
+    },
+    {
+      "id": "qbittorrent",
+      "name": "qBittorrent",
+      "icon": "⬇️",
+      "color": "#10b981",
+      "short": "Gestion des téléchargements.",
+      "description": "qBittorrent s'occupe des téléchargements du serveur : ce qui est récupéré finit directement rangé pour Jellyfin. Accès réservé.",
+      "url": "https://torrent.theoserver.duckdns.org",
+      "check": "http://qbittorrent:8080"
+    }
+  ]
+}

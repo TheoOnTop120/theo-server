@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+
+# SQLite and runtime data
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+
+# Backups and logs
+backups/
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.bak
+*.backup
+*.log
+logs/
+
+# Docker local state
+.docker/
+
+# Temporary and generated files
+.tmp/
+tmp/
+temp/
+coverage/
+.cache/
+.DS_Store
+Thumbs.db

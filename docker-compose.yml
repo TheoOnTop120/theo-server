@@ -1,0 +1,19 @@
+services:
+  theo-server:
+    build: .
+    container_name: theo-server
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: Europe/Brussels
+    ports:
+      - "127.0.0.1:3000:3000"   # test local uniquement : curl http://127.0.0.1:3000
+    volumes:
+      - ./config:/app/config:ro # modifie config/services.json : pris en compte en moins d'une minute
+    networks:
+      - npm
+
+networks:
+  npm:
+    external: true
+    name: nginx-proxy-manager_default

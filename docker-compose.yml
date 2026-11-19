@@ -6,12 +6,19 @@ services:
     env_file: .env
     environment:
       TZ: Europe/Brussels
+      TRUST_PROXY: ${TRUST_PROXY:?Définis TRUST_PROXY avec l'adresse IP exacte de Nginx Proxy Manager}
     ports:
       - "127.0.0.1:3000:3000"   # test local uniquement : curl http://127.0.0.1:3000
     volumes:
       - ./config:/app/config:ro # modifie config/services.json : pris en compte en moins d'une minute
+      - theo-server-data:/app/data
+      - theo-server-backups:/app/backups
     networks:
       - npm
+
+volumes:
+  theo-server-data:
+  theo-server-backups:
 
 networks:
   npm:

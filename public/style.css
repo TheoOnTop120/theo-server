@@ -99,6 +99,7 @@ form { display: grid; gap: 16px; max-width: 560px; }
 label { display: grid; gap: 6px; font-weight: 600; font-size: .95rem; }
 label small { font-weight: 400; color: var(--muted); white-space: nowrap; }
 input, textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; width: 100%; }
+select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
 input:focus, textarea:focus { border-color: var(--accent); }
 textarea { min-height: 90px; resize: vertical; }
 .row { display: grid; grid-template-columns: 1fr 130px; gap: 12px; align-items: end; }
@@ -110,6 +111,24 @@ textarea { min-height: 90px; resize: vertical; }
 
 footer { border-top: 1px solid var(--border); padding: 18px 0; color: var(--muted); font-size: .88rem; }
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+
+.nav-button { border: 0; background: transparent; color: var(--muted); font: inherit; padding: 7px 12px; cursor: pointer; }
+.nav-button:hover { color: var(--text); }
+.admin-toolbar { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 20px; }
+.admin-toolbar label { min-width: 180px; }
+.table-scroll { overflow-x: auto; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.request-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .92rem; }
+.request-table th, .request-table td { padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.request-table th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.request-table td { max-width: 340px; overflow-wrap: anywhere; }
+.pagination { display: flex; align-items: center; justify-content: center; gap: 16px; padding-top: 18px; }
+.pagination .btn { padding: 8px 13px; }
+.pagination .btn:disabled { opacity: .45; cursor: default; }
+
+@media (max-width: 600px) {
+  .request-table { min-width: 760px; }
+  .admin-toolbar { align-items: stretch; }
+}
 
 @media (max-width: 520px) {
   .row { grid-template-columns: 1fr; }

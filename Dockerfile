@@ -6,6 +6,10 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY server.js ./
 COPY public ./public
 COPY config ./config
+COPY src ./src
+COPY migrations ./migrations
+COPY scripts ./scripts
+RUN mkdir -p /app/data /app/backups && chown -R node:node /app/data /app/backups
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \

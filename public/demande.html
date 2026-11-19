@@ -14,6 +14,7 @@
     <nav aria-label="Navigation principale">
       <a href="/">Accueil</a>
       <a href="/demande" aria-current="page">Demander un film</a>
+      <a href="/connexion">Connexion</a>
     </nav>
   </div>
 </header>
@@ -32,6 +33,9 @@
       </div>
       <label><span>Ton prénom <small>(facultatif)</small></span>
         <input name="name" type="text" maxlength="60" autocomplete="off" placeholder="Pour que je sache qui demande">
+      </label>
+      <label><span>Ton adresse e-mail <small>(facultatif)</small></span>
+        <input name="email" type="email" maxlength="254" autocomplete="email" placeholder="Pour te tenir informé">
       </label>
       <label><span>Précision <small>(facultatif)</small></span>
         <textarea name="note" maxlength="300" placeholder="Version, langue, sous-titres…"></textarea>

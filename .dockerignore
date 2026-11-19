@@ -1,3 +1,9 @@
 node_modules
 .env
 *.md
+data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.log

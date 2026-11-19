@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Administration · Theo Server</title>
+</head>
+<body data-page="admin">
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">🖥️</span><span data-sitename>Theo Server</span></a>
+    <nav aria-label="Navigation principale"><a href="/">Accueil</a><button class="nav-button" id="logout" type="button" title="Se déconnecter">Déconnexion</button></nav>
+  </div>
+</header>
+<main>
+  <div class="wrap">
+    <h1>Demandes de films</h1>
+    <p class="lead" id="admin-user">Chargement du compte…</p>
+    <div class="admin-toolbar">
+      <label><span>Statut demande</span>
+        <select id="request-status"><option value="">Tous</option><option>pending</option><option>approved</option><option>rejected</option><option>added</option></select>
+      </label>
+      <label><span>Statut e-mail</span>
+        <select id="mail-status"><option value="">Tous</option><option>pending</option><option>sending</option><option>sent</option><option>failed</option><option>cancelled</option></select>
+      </label>
+    </div>
+    <div id="admin-msg" class="msg err" role="status" hidden></div>
+    <div class="table-scroll">
+      <table class="request-table">
+        <thead><tr><th>Date</th><th>Titre</th><th>Demandeur</th><th>E-mail</th><th>Demande</th><th>Notification</th><th>Action</th></tr></thead>
+        <tbody id="requests"><tr><td colspan="7">Chargement…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="pagination">
+      <button class="btn ghost" id="previous" type="button" aria-label="Page précédente">←</button>
+      <span id="page-label">Page 1</span>
+      <button class="btn ghost" id="next" type="button" aria-label="Page suivante">→</button>
+    </div>
+  </div>
+</main>
+<footer><div class="wrap"><span><span data-sitename>Theo Server</span> · administration</span></div></footer>
+<script src="/admin.js"></script>
+</body>
+</html>

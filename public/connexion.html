@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Connexion · Theo Server</title>
+</head>
+<body data-page="login">
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">🖥️</span><span data-sitename>Theo Server</span></a>
+    <nav aria-label="Navigation principale"><a href="/">Accueil</a></nav>
+  </div>
+</header>
+<main>
+  <div class="wrap">
+    <h1>Connexion</h1>
+    <p class="lead">Accès réservé aux comptes créés par l’administrateur.</p>
+    <form id="login-form">
+      <label><span>Adresse e-mail</span><input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+      <label><span>Mot de passe</span><input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+      <div id="login-msg" class="msg err" role="status" hidden></div>
+      <div><button class="btn" type="submit">Se connecter</button></div>
+    </form>
+  </div>
+</main>
+<footer><div class="wrap"><span><span data-sitename>Theo Server</span> · auto-hébergé</span></div></footer>
+<script src="/app.js"></script>
+</body>
+</html>

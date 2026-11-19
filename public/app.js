@@ -42,7 +42,9 @@ async function getJSON(url) {
 async function renderHome() {
   const grid = document.getElementById('services');
   try {
-    const data = await getJSON('/api/services');
+    let data;
+    try { data = await getJSON('/api/services/authorized'); }
+    catch { data = await getJSON('/api/services'); }
     setBrand(data.siteName);
     document.title = data.siteName;
     document.getElementById('tagline').textContent = data.tagline;
@@ -79,8 +81,8 @@ async function renderService() {
     setBrand(siteName);
     document.title = `${s.name} · ${siteName}`;
 
-    const actions = el('div', { class: 'actions' },
-      el('a', { class: 'btn', href: s.url, target: '_blank', rel: 'noopener noreferrer', text: `Ouvrir ${s.name} ↗` }));
+    const actions = el('div', { class: 'actions' });
+    if (s.url) actions.append(el('a', { class: 'btn', href: s.url, target: '_blank', rel: 'noopener noreferrer', text: `Ouvrir ${s.name} ↗` }));
     if (s.action) actions.append(el('a', { class: 'btn ghost', href: s.action.href, text: s.action.label }));
 
     const meta = s.status.checkedAt
@@ -121,7 +123,7 @@ function initRequest() {
     msg.hidden = true;
     const f = new FormData(form);
     const payload = {
-      title: f.get('title'), year: f.get('year'), name: f.get('name'),
+      title: f.get('title'), year: f.get('year'), name: f.get('name'), email: f.get('email'),
       note: f.get('note'), website: f.get('website'), openedAt,
     };
     btn.disabled = true;
@@ -135,7 +137,7 @@ function initRequest() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Une erreur est survenue.');
       form.reset();
-      show('ok', 'Merci ! Ta demande a bien été envoyée. Je m\'en occupe dès que possible.');
+      show('ok', data.message || 'Ta demande a été enregistrée.');
     } catch (err) {
       show('err', err.message === 'Failed to fetch' ? 'Connexion impossible. Réessaie dans un instant.' : err.message);
     } finally {
@@ -145,6 +147,53 @@ function initRequest() {
   });
 }
 
+function initLogin() {
+  const form = document.getElementById('login-form');
+  const msg = document.getElementById('login-msg');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    msg.hidden = true;
+    const values = new FormData(form);
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: values.get('email'), password: values.get('password') }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Connexion impossible.');
+      sessionStorage.setItem('theoCsrf', data.csrfToken);
+      location.assign(data.user.role === 'admin' ? '/admin.html' : '/');
+    } catch (error) {
+      msg.textContent = error.message;
+      msg.hidden = false;
+    }
+  });
+}
+
+async function configureAuthNav() {
+  const nav = document.querySelector('nav[aria-label="Navigation principale"]');
+  if (!nav) return;
+  try {
+    const data = await getJSON('/api/auth/me');
+    sessionStorage.setItem('theoCsrf', data.csrfToken);
+    nav.querySelector('a[href="/connexion"]')?.remove();
+    if (nav.querySelector('[data-logout]')) return;
+    const button = el('button', { class: 'nav-button', 'data-logout': '', type: 'button', text: 'Déconnexion' });
+    button.addEventListener('click', async () => {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': sessionStorage.getItem('theoCsrf') || '' },
+      });
+      sessionStorage.removeItem('theoCsrf');
+      location.assign('/');
+    });
+    nav.append(button);
+  } catch {
+    sessionStorage.removeItem('theoCsrf');
+  }
+}
+
 // ------------------------------------------------------------ démarrage
 if (page === 'home') { renderHome(); setInterval(renderHome, REFRESH_MS); }
 if (page === 'service') { renderService(); setInterval(renderService, REFRESH_MS); }
@@ -152,3 +201,5 @@ if (page === 'request') {
   initRequest();
   getJSON('/api/services').then((d) => { setBrand(d.siteName); }).catch(() => {});
 }
+if (page === 'login') initLogin();
+configureAuthNav();

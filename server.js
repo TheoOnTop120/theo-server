@@ -4,31 +4,95 @@ const express = require('express');
 const nodemailer = require('nodemailer');
 const fs = require('fs');
 const path = require('path');
+const { openDatabase } = require('./src/db');
+const { runMigrations } = require('./src/migrations');
+const {
+  syncServices,
+  getService,
+  listServices,
+  listServicesForUser,
+  canAccessService,
+  recordUptime,
+  createRateLimitedMovieRequest,
+  recoverInterruptedMovieMails,
+  resetMovieMailForManualRetry,
+  setMovieRequestStatus,
+  listMovieRequests,
+  countMovieRequests,
+  logActivity,
+  createSession,
+  getUserByEmail,
+  getUserById,
+  createUser,
+  listUsers,
+  countActiveAdmins,
+  disableUser,
+  revokeUserSessions,
+  setServicePermission,
+  deleteServicePermission,
+  getOrCreateInternalKey,
+  registerRuntimeInstance,
+  heartbeatRuntimeInstance,
+  releaseRuntimeInstance,
+  activeRuntimeInstances,
+  recordAuthAttempt,
+  countAuthFailures,
+  redactExpiredPersonalData,
+  pruneUptimeChecks,
+  anonymizeLegacyRequestIps,
+} = require('./src/repositories');
+const {
+  SESSION_COOKIE,
+  requireSession,
+  requireCsrf,
+  requireAdmin,
+  requireSameOrigin,
+  requireServicePermission,
+  setSessionCookie,
+  clearSessionCookie,
+  generateOpaqueToken,
+  hashToken,
+  csrfTokenForSession,
+  parseCookies,
+  hashPassword,
+  verifyPassword,
+  dummyPasswordHash,
+} = require('./src/auth');
+const crypto = require('node:crypto');
+const {
+  attemptMovieRequest: sendMovieMail,
+  processPendingMovieRequests: processMailQueue,
+} = require('./src/movie-mail');
 
 // ---------------------------------------------------------------- configuration
 const PORT = Number(process.env.PORT) || 3000;
 const SERVICES_FILE = process.env.SERVICES_FILE || path.join(__dirname, 'config', 'services.json');
 const CHECK_INTERVAL_MS = (Number(process.env.CHECK_INTERVAL_SECONDS) || 60) * 1000;
 const CHECK_TIMEOUT_MS = 4000;
+const SQLITE_PATH = process.env.SQLITE_PATH || path.join(__dirname, 'data', 'theo-server.sqlite');
 
 const MAIL_DRY_RUN = process.env.MAIL_DRY_RUN === '1';
 const SMTP_HOST = process.env.SMTP_HOST || 'smtp.gmail.com';
 const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
 const SMTP_USER = process.env.SMTP_USER || '';
 const SMTP_PASS = process.env.SMTP_PASS || '';
-const MAIL_TO = (process.env.MAIL_TO || SMTP_USER)
+const MAIL_TO = (process.env.MAIL_TO || SMTP_USER || (MAIL_DRY_RUN ? 'dry-run@example.invalid' : ''))
   .split(',').map((s) => s.trim()).filter(Boolean);
 const MAIL_FROM = process.env.MAIL_FROM || SMTP_USER;
 
 const LIMIT_PER_IP = 3;                 // demandes par IP et par heure
-const LIMIT_PER_IP_WINDOW = 60 * 60 * 1000;
 const LIMIT_GLOBAL = 40;                // demandes par jour pour tout le site
-const LIMIT_GLOBAL_WINDOW = 24 * 60 * 60 * 1000;
 const MIN_FILL_TIME_MS = 2500;          // un humain met plus de 2,5 s à remplir le formulaire
 
 // ---------------------------------------------------------------- services
 let siteConfig = { siteName: 'Theo Server', tagline: '', services: [] };
 const statuses = new Map(); // id -> { online, code, ms, checkedAt }
+const database = openDatabase(SQLITE_PATH);
+runMigrations(database, path.join(__dirname, 'migrations'));
+const runtimeInstanceId = generateOpaqueToken(24);
+registerRuntimeInstance(database, runtimeInstanceId);
+const internalHmacKey = getOrCreateInternalKey(database, 'internal.hmac_key');
+anonymizeLegacyRequestIps(database, internalHmacKey);
 
 function loadServices() {
   try {
@@ -44,11 +108,13 @@ function loadServices() {
       seen.add(s.id);
       services.push(s);
     }
-    siteConfig = {
+    const nextConfig = {
       siteName: String(raw.siteName || 'Theo Server'),
       tagline: String(raw.tagline || ''),
       services,
     };
+    syncServices(database, services);
+    siteConfig = nextConfig;
     return true;
   } catch (err) {
     console.error(`[services] ${SERVICES_FILE} illisible, ancienne version conservée : ${err.message}`);
@@ -56,7 +122,7 @@ function loadServices() {
   }
 }
 
-function publicService(s) {
+function publicService(s, { includeUrl = true } = {}) {
   const st = statuses.get(s.id);
   const color = typeof s.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(s.color) ? s.color : '#6366f1';
   const action = s.action && typeof s.action.label === 'string' && typeof s.action.href === 'string'
@@ -68,8 +134,8 @@ function publicService(s) {
     color,
     short: String(s.short || ''),
     description: String(s.description || ''),
-    url: String(s.url || ''),
-    action,
+    url: includeUrl ? String(s.url || '') : '',
+    action: includeUrl ? action : null,
     status: st
       ? { online: st.online, ms: st.ms, checkedAt: st.checkedAt }
       : { online: null, ms: null, checkedAt: null },
@@ -79,6 +145,11 @@ function publicService(s) {
 async function checkOne(s) {
   if (!s.check) return; // pas de test configuré : état inconnu
   const started = Date.now();
+  let online;
+  let code;
+  let ms;
+  let checkedAt;
+  let errorText = null;
   try {
     const res = await fetch(s.check, {
       method: 'GET',
@@ -87,16 +158,21 @@ async function checkOne(s) {
       headers: { 'user-agent': 'theo-server-status/1.0' },
     });
     // Toute réponse HTTP < 500 (même 401 ou une redirection vers la connexion) = le service tourne.
-    statuses.set(s.id, {
-      online: res.status < 500,
-      code: res.status,
-      ms: Date.now() - started,
-      checkedAt: new Date().toISOString(),
-    });
+    checkedAt = new Date().toISOString();
+    ms = Date.now() - started;
+    code = res.status;
+    online = res.status < 500 && res.status !== 404 && res.status !== 410 && res.status !== 422;
     res.body?.cancel().catch(() => {});
-  } catch {
-    statuses.set(s.id, { online: false, code: 0, ms: null, checkedAt: new Date().toISOString() });
+  } catch (error) {
+    checkedAt = new Date().toISOString();
+    online = false;
+    code = 0;
+    ms = null;
+    errorText = error.message ? String(error.message).slice(0, 500) : null;
   }
+  statuses.set(s.id, { online, code, ms, checkedAt });
+  try { recordUptime(database, s.id, online, code, ms, errorText); }
+  catch (error) { console.error('[uptime] record failed:', error.message); }
 }
 
 async function checkAll() {
@@ -119,36 +195,67 @@ if (MAIL_DRY_RUN) {
   });
 }
 
-// ---------------------------------------------------------------- anti-spam
-const perIp = new Map(); // ip -> [timestamps]
-let globalHits = [];
+let mailWorkerRunning = false;
 
-function allowed(ip) {
-  const now = Date.now();
-  globalHits = globalHits.filter((t) => now - t < LIMIT_GLOBAL_WINDOW);
-  const hits = (perIp.get(ip) || []).filter((t) => now - t < LIMIT_PER_IP_WINDOW);
-  perIp.set(ip, hits);
-  return hits.length < LIMIT_PER_IP && globalHits.length < LIMIT_GLOBAL;
+function attemptMovieRequest(id) {
+  return sendMovieMail({
+    database,
+    requestId: id,
+    transporter,
+    mailTo: MAIL_TO,
+    mailFrom: MAIL_FROM,
+    siteName: siteConfig.siteName,
+    dryRun: MAIL_DRY_RUN,
+  });
 }
-function record(ip) {
-  const now = Date.now();
-  perIp.get(ip).push(now);
-  globalHits.push(now);
-}
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, hits] of perIp) {
-    const keep = hits.filter((t) => now - t < LIMIT_PER_IP_WINDOW);
-    if (keep.length) perIp.set(ip, keep); else perIp.delete(ip);
+
+async function processPendingMovieRequests() {
+  if (mailWorkerRunning) return;
+  mailWorkerRunning = true;
+  try {
+    await processMailQueue({ database, transporter, mailTo: MAIL_TO, mailFrom: MAIL_FROM, siteName: siteConfig.siteName, dryRun: MAIL_DRY_RUN });
+  } finally {
+    mailWorkerRunning = false;
   }
-}, 10 * 60 * 1000).unref();
+}
+
+// ---------------------------------------------------------------- privacy / request helpers
+function hashClientIp(ip) {
+  return crypto.createHmac('sha256', internalHmacKey).update(String(ip || 'unknown')).digest('hex');
+}
+
+const asyncHandler = (handler) => (req, res, next) => {
+  Promise.resolve(handler(req, res, next)).catch(next);
+};
+
+function sendPublicServices(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const services = siteConfig.services.filter((service) => {
+    const persisted = getService(database, service.id);
+    return persisted?.is_public === 1;
+  });
+  res.json({ siteName: siteConfig.siteName, tagline: siteConfig.tagline, services: services.map(publicService) });
+}
+
+function requireServiceRead(req, res, next) {
+  const service = getService(database, req.params.id);
+  if (!service) return res.status(404).json({ error: 'Service introuvable' });
+  if (service.is_public === 1) { req.canLaunchService = true; return next(); }
+  return requireSession(database)(req, res, () => {
+    if (req.user.role === 'admin') { req.canLaunchService = true; return next(); }
+    return requireServicePermission(database, 'read')(req, res, () => {
+      req.canLaunchService = canAccessService(database, req.user.id, service.id, req.user.role);
+      next();
+    });
+  });
+}
 
 const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // ---------------------------------------------------------------- app
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 'loopback, linklocal, uniquelocal'); // Nginx Proxy Manager est sur le réseau Docker privé
+app.set('trust proxy', process.env.TRUST_PROXY || false);
 
 app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy',
@@ -163,23 +270,188 @@ app.use(express.json({ limit: '10kb' }));
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
+app.post('/api/auth/login', requireSameOrigin, asyncHandler(async (req, res) => {
+  const email = clean(req.body?.email, 254).toLowerCase();
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length > 1024) {
+    return res.status(400).json({ error: 'Identifiants invalides.' });
+  }
+
+  const identities = [email, req.ip || 'unknown'].map((value) => crypto.createHmac('sha256', internalHmacKey)
+    .update(value).digest('hex'));
+  const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  if (identities.some((identity) => countAuthFailures(database, identity, cutoff) >= 8)) {
+    return res.status(429).json({ error: 'Trop de tentatives. Réessaie plus tard.' });
+  }
+
+  const user = getUserByEmail(database, email);
+  const storedHash = user?.password_hash || await dummyPasswordHash;
+  const passwordMatches = await verifyPassword(password, storedHash);
+  const valid = Boolean(user?.active && passwordMatches);
+  for (const identity of identities) recordAuthAttempt(database, identity, valid);
+  if (!valid) return res.status(401).json({ error: 'Identifiants invalides.' });
+
+  const sessionToken = generateOpaqueToken();
+  const csrfToken = csrfTokenForSession(sessionToken);
+  const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+  createSession(database, {
+    id: hashToken(sessionToken),
+    userId: user.id,
+    csrfTokenHash: hashToken(csrfToken),
+    expiresAt,
+    ipAddress: null,
+    userAgent: req.get('user-agent')?.slice(0, 300),
+  });
+  setSessionCookie(res, sessionToken);
+  logActivity(database, { userId: user.id, action: 'login' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, csrfToken, user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role } });
+}));
+
+app.get('/api/auth/me', requireSession(database), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const sessionToken = parseCookies(req.headers.cookie)[SESSION_COOKIE];
+  res.json({ user: req.user, csrfToken: csrfTokenForSession(sessionToken) });
+});
+
+app.post('/api/auth/logout', requireSession(database), requireCsrf(), (req, res) => {
+  const { revokeSession } = require('./src/repositories');
+  revokeSession(database, req.session.id);
+  clearSessionCookie(res);
+  logActivity(database, { userId: req.user.id, action: 'logout' });
+  res.json({ ok: true });
+});
+
 app.get('/api/services', (req, res) => {
+  return sendPublicServices(req, res);
+});
+
+app.get('/api/services/authorized', requireSession(database), (req, res) => {
+  const authorized = req.user.role === 'admin'
+    ? listServices(database)
+    : listServicesForUser(database, req.user.id);
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     siteName: siteConfig.siteName,
     tagline: siteConfig.tagline,
-    services: siteConfig.services.map(publicService),
+    services: authorized.map((persisted) => {
+      const source = siteConfig.services.find((service) => service.id === persisted.id);
+      return source && publicService(source, {
+        includeUrl: req.user.role === 'admin' || persisted.is_public === 1
+          || ['access', 'manage'].includes(persisted.user_permission),
+      });
+    }).filter(Boolean),
   });
 });
 
-app.get('/api/services/:id', (req, res) => {
+app.get('/api/services/:id', requireServiceRead, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const s = siteConfig.services.find((x) => x.id === req.params.id);
   if (!s) return res.status(404).json({ error: 'Service introuvable' });
-  res.json({ siteName: siteConfig.siteName, service: publicService(s) });
+  res.json({ siteName: siteConfig.siteName, service: publicService(s, { includeUrl: req.canLaunchService }) });
 });
 
-app.post('/api/demande', async (req, res) => {
+app.get('/api/admin/movie-requests', requireSession(database), requireAdmin, (req, res) => {
+  const requestStatus = req.query.requestStatus ? String(req.query.requestStatus) : null;
+  const mailStatus = req.query.mailStatus ? String(req.query.mailStatus) : null;
+  const allowedRequest = ['pending', 'approved', 'rejected', 'added'];
+  const allowedMail = ['pending', 'sending', 'sent', 'failed', 'cancelled'];
+  if ((requestStatus && !allowedRequest.includes(requestStatus)) || (mailStatus && !allowedMail.includes(mailStatus))) {
+    return res.status(400).json({ error: 'Filtre invalide.' });
+  }
+  const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 100));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  const filters = { requestStatus, mailStatus };
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    requests: listMovieRequests(database, limit, offset, filters).map((request) => ({
+      id: request.id,
+      requester_user_id: request.requester_user_id,
+      requester_email: request.requester_email,
+      requester_name: request.requester_name,
+      title: request.title,
+      year: request.year,
+      note: request.note,
+      request_status: request.request_status,
+      mail_status: request.mail_status,
+      mail_error: request.mail_error,
+      mail_attempt_count: request.mail_attempt_count,
+      mail_sent_at: request.mail_sent_at,
+      created_at: request.created_at,
+      updated_at: request.updated_at,
+    })),
+    total: countMovieRequests(database, filters),
+    limit,
+    offset,
+  });
+});
+
+app.get('/api/admin/users', requireSession(database), requireAdmin, (req, res) => {
+  const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 100));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ users: listUsers(database, limit, offset), limit, offset });
+});
+
+app.post('/api/admin/movie-requests/:id/status', requireSession(database), requireCsrf(), requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const status = String(req.body?.status || '');
+  if (!Number.isSafeInteger(id) || !['pending', 'approved', 'rejected', 'added'].includes(status)) {
+    return res.status(400).json({ error: 'Statut invalide.' });
+  }
+  const result = setMovieRequestStatus(database, id, status);
+  if (!result) return res.status(404).json({ error: 'Demande introuvable.' });
+  logActivity(database, { userId: req.user.id, action: 'movie_request_status_changed', targetType: 'movie_request', targetId: String(id) });
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/movie-requests/:id/retry-mail', requireSession(database), requireCsrf(), requireAdmin, asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || resetMovieMailForManualRetry(database, id) !== 1) {
+    return res.status(409).json({ error: 'Cette demande ne peut pas être remise en file.' });
+  }
+  const sent = await attemptMovieRequest(id);
+  logActivity(database, { userId: req.user.id, action: 'movie_mail_retried', targetType: 'movie_request', targetId: String(id) });
+  res.status(202).json({ ok: true, mailStatus: sent.ok ? 'sent' : sent.uncertain ? 'uncertain' : 'failed' });
+}));
+
+app.post('/api/admin/users', requireSession(database), requireCsrf(), requireAdmin, asyncHandler(async (req, res) => {
+  const email = clean(req.body?.email, 254).toLowerCase();
+  const displayName = clean(req.body?.displayName, 80);
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || displayName.length < 1) {
+    return res.status(400).json({ error: 'Profil utilisateur invalide.' });
+  }
+  if (getUserByEmail(database, email)) return res.status(409).json({ error: 'Cette adresse est déjà utilisée.' });
+  const userId = createUser(database, { email, displayName, passwordHash: await hashPassword(password), role: 'user' });
+  logActivity(database, { userId: req.user.id, action: 'user_created', targetType: 'user', targetId: String(userId) });
+  res.status(201).json({ user: { id: userId, email, displayName, role: 'user' } });
+}));
+
+app.post('/api/admin/users/:id/disable', requireSession(database), requireCsrf(), requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id === req.user.id) return res.status(400).json({ error: 'Utilisateur invalide.' });
+  const target = getUserById(database, id);
+  if (!target) return res.status(404).json({ error: 'Utilisateur introuvable.' });
+  if (target.role === 'admin' && countActiveAdmins(database) <= 1) return res.status(409).json({ error: 'Le dernier administrateur ne peut pas être désactivé.' });
+  disableUser(database, id);
+  revokeUserSessions(database, id);
+  logActivity(database, { userId: req.user.id, action: 'user_disabled', targetType: 'user', targetId: String(id) });
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/services/:id/permissions', requireSession(database), requireCsrf(), requireAdmin, (req, res) => {
+  const userId = Number(req.body?.userId);
+  const permission = String(req.body?.permission || '');
+  if (!Number.isSafeInteger(userId) || !getUserById(database, userId)) return res.status(400).json({ error: 'Utilisateur invalide.' });
+  if (!getService(database, req.params.id)) return res.status(404).json({ error: 'Service introuvable.' });
+  if (permission === 'none') deleteServicePermission(database, userId, req.params.id);
+  else setServicePermission(database, userId, req.params.id, permission);
+  logActivity(database, { userId: req.user.id, action: 'service_permission_changed', targetType: 'service', targetId: req.params.id });
+  res.json({ ok: true });
+});
+
+app.post('/api/demande', asyncHandler(async (req, res) => {
   const body = req.body || {};
 
   // Pièges à robots : champ caché rempli, ou formulaire envoyé trop vite -> on fait semblant que c'est passé.
@@ -189,52 +461,59 @@ app.post('/api/demande', async (req, res) => {
   const title = clean(body.title, 120);
   const year = clean(body.year, 4);
   const who = clean(body.name, 60);
+  const email = clean(body.email, 254);
   const note = clean(body.note, 300);
 
   if (title.length < 2) return res.status(400).json({ error: 'Indique le titre du film.' });
   if (year && !(/^\d{4}$/.test(year) && +year >= 1888 && +year <= new Date().getFullYear() + 2)) {
     return res.status(400).json({ error: 'L\'année doit contenir 4 chiffres (ex. 1999).' });
   }
-  if (!transporter || !MAIL_TO.length) {
-    console.error('[mail] SMTP non configuré (SMTP_USER / SMTP_PASS / MAIL_TO)');
-    return res.status(503).json({ error: 'L\'envoi de mails n\'est pas encore configuré sur le serveur.' });
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Adresse e-mail invalide.' });
   }
 
-  const ip = req.ip || 'inconnue';
-  if (!allowed(ip)) {
-    return res.status(429).json({ error: 'Trop de demandes pour le moment. Réessaie plus tard.' });
-  }
+  const ipHash = hashClientIp(req.ip || 'unknown');
+  const request = createRateLimitedMovieRequest(database, {
+    requesterUserId: null,
+    email: email || null,
+    name: who || null,
+    title,
+    year: year ? Number(year) : null,
+    note: note || null,
+    ipHash,
+  }, { perIp: LIMIT_PER_IP, global: LIMIT_GLOBAL });
+  if (!request) return res.status(429).json({ error: 'Trop de demandes pour le moment. Réessaie plus tard.' });
 
-  const lines = [
-    `Film demandé : ${title}${year ? ` (${year})` : ''}`,
-    who ? `De la part de : ${who}` : 'De la part de : (anonyme)',
-    note ? `Précision : ${note}` : null,
-    '',
-    `IP : ${ip}`,
-    `Reçu le : ${new Date().toLocaleString('fr-BE', { timeZone: 'Europe/Brussels' })}`,
-  ].filter((l) => l !== null);
+  logActivity(database, {
+    action: 'movie_request_created',
+    targetType: 'movie_request',
+    targetId: String(request.id),
+  });
 
-  try {
-    const info = await transporter.sendMail({
-      from: `"${siteConfig.siteName.replace(/["\r\n]/g, '')}" <${MAIL_FROM || MAIL_TO[0]}>`,
-      to: MAIL_TO,
-      subject: `🎬 Demande de film : ${title}${year ? ` (${year})` : ''}`,
-      text: lines.join('\n'),
-    });
-    record(ip);
-    if (MAIL_DRY_RUN) console.log('[mail] (test, non envoyé)\n' + info.message);
-    else console.log(`[mail] demande envoyée : ${title}`);
-    res.json({ ok: true });
-  } catch (err) {
-    console.error('[mail] échec :', err.message);
-    res.status(502).json({ error: 'Impossible d\'envoyer la demande pour le moment. Réessaie plus tard.' });
-  }
-});
+  const sent = await attemptMovieRequest(request.id);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(202).json({
+    ok: true,
+    stored: true,
+    mailStatus: sent.ok ? 'sent' : sent.uncertain ? 'uncertain' : sent.claimed ? 'failed' : 'pending',
+    message: sent.ok
+      ? 'Demande enregistrée et notification envoyée.'
+      : 'Demande enregistrée. La notification sera retentée ou examinée par un administrateur.',
+  });
+}));
 
 // Pages
 const pub = path.join(__dirname, 'public');
 app.use(express.static(pub, { extensions: ['html'], index: 'index.html' }));
-app.get('/service/:id', (req, res) => res.sendFile(path.join(pub, 'service.html')));
+app.get('/service/:id', (req, res, next) => {
+  const persisted = getService(database, req.params.id);
+  if (!persisted) return res.status(404).sendFile(path.join(pub, '404.html'));
+  if (persisted.is_public === 1) return res.sendFile(path.join(pub, 'service.html'));
+  if (!parseCookies(req.headers.cookie)[SESSION_COOKIE]) return res.redirect(302, '/connexion');
+  return requireSession(database)(req, res, () => requireServicePermission(database, 'read')(
+    req, res, () => res.sendFile(path.join(pub, 'service.html'))
+  ));
+});
 app.get('/demande', (req, res) => res.sendFile(path.join(pub, 'demande.html')));
 
 app.use((req, res) => {
@@ -249,11 +528,50 @@ app.use((err, req, res, next) => { // JSON invalide, corps trop gros...
 // ---------------------------------------------------------------- démarrage
 loadServices();
 checkAll();
-setInterval(checkAll, CHECK_INTERVAL_MS);
+setInterval(checkAll, CHECK_INTERVAL_MS).unref();
 
-app.listen(PORT, '0.0.0.0', () => {
+const httpServer = app.listen(PORT, '0.0.0.0', () => {
   console.log(`Theo Server à l'écoute sur le port ${PORT} — ${siteConfig.services.length} service(s)`);
   console.log(transporter
-    ? (MAIL_DRY_RUN ? '[mail] mode test : aucun mail réel envoyé' : `[mail] SMTP ${SMTP_HOST}:${SMTP_PORT} -> ${MAIL_TO.join(', ')}`)
+    ? (MAIL_DRY_RUN ? '[mail] mode test : aucun mail réel envoyé' : `[mail] SMTP configured (${SMTP_HOST}:${SMTP_PORT})`)
     : '[mail] SMTP non configuré : les demandes de films seront refusées');
+  recoverInterruptedMovieMails(database);
+  setImmediate(() => { processPendingMovieRequests().catch((error) => console.error('[mail] reprise interrompue :', error.message)); });
 });
+
+setInterval(() => {
+  try {
+    if (!heartbeatRuntimeInstance(database, runtimeInstanceId)) {
+      console.error('[runtime] database lease lost; stopping');
+      process.exit(1);
+    }
+  } catch (error) {
+    console.error('[runtime] database lease heartbeat failed:', error.message);
+    process.exit(1);
+  }
+}, 20 * 1000).unref();
+
+let shuttingDown = false;
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    httpServer.close(() => {
+      try { releaseRuntimeInstance(database, runtimeInstanceId); } finally { database.close(); }
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  });
+}
+
+setInterval(() => {
+  processPendingMovieRequests().catch((error) => console.error('[mail] worker failure:', error.message));
+}, 30 * 1000).unref();
+
+setInterval(() => {
+  try {
+    redactExpiredPersonalData(database, 365);
+    pruneUptimeChecks(database, 90);
+  }
+  catch (error) { console.error('[privacy] retention cleanup failed:', error.message); }
+}, 24 * 60 * 60 * 1000).unref();

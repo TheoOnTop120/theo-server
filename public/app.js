@@ -85,7 +85,7 @@ setInterval(() => {
 }, 10000);
 
 // ------------------------------------------------------------ retours visuels (messages, notifications, boutons)
-function toast(kind, text, ms = 4600) {
+function toast(kind, text, ms = 4600, onClick = null) {
   let box = byId('toasts');
   if (!box) {
     box = el('div', { class: 'toasts', id: 'toasts', 'aria-live': 'polite', 'aria-label': 'Notifications' });
@@ -95,6 +95,10 @@ function toast(kind, text, ms = 4600) {
   const node = el('div', { class: `toast ${kind}` },
     icon(kind === 'ok' ? 'check' : kind === 'err' ? 'alert' : 'info'),
     el('span', { text }));
+  if (onClick) {
+    node.style.cursor = 'pointer';
+    node.title = 'Cliquer pour ouvrir la demande';
+  }
   box.append(node);
   const close = () => {
     if (node.dataset.leaving) return;
@@ -102,7 +106,11 @@ function toast(kind, text, ms = 4600) {
     node.addEventListener('animationend', () => node.remove(), { once: true });
     setTimeout(() => node.remove(), 400);
   };
-  node.addEventListener('click', close);
+  if (onClick) {
+    node.addEventListener('click', (event) => { event.stopPropagation(); try { onClick(); } finally { close(); } });
+  } else {
+    node.addEventListener('click', close);
+  }
   setTimeout(close, ms);
 }
 

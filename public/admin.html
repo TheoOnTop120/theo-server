@@ -37,6 +37,12 @@
         <p class="lead" id="admin-user">Chargement du compte…</p>
       </div>
     </div>
+    <section class="stats" aria-label="Indicateurs" style="margin-bottom:16px">
+      <div class="stat" data-tone="info"><span class="stat-label">Total</span><span class="stat-value" id="stat-total">–</span></div>
+      <div class="stat" data-tone="info"><span class="stat-label">En attente</span><span class="stat-value" id="stat-pending">–</span></div>
+      <div class="stat" data-tone="ok"><span class="stat-label">Approuvées</span><span class="stat-value" id="stat-approved">–</span></div>
+      <div class="stat" data-tone="bad"><span class="stat-label">Refusées</span><span class="stat-value" id="stat-rejected">–</span></div>
+    </section>
     <div class="admin-toolbar">
       <label><span>Statut demande</span>
         <select id="request-status"><option value="">Tous</option><option value="pending">En attente</option><option value="approved">Approuvée</option><option value="rejected">Refusée</option><option value="added">Ajoutée</option></select>

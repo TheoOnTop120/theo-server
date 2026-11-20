@@ -254,6 +254,16 @@ const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' '
 
 // ---------------------------------------------------------------- app
 const app = express();
+const sseClients = new Set();
+
+function broadcastSse(event, data) {
+  const message = `id: ${data && data.id ? data.id : Date.now()}\nevent: ${event}\ndata: ${JSON.stringify(data || {})}\n\n`;
+  for (const client of [...sseClients]) {
+    try { client.res.write(message); }
+    catch (error) { sseClients.delete(client); try { client.res.end(); } catch {} }
+  }
+}
+
 app.disable('x-powered-by');
 app.set('trust proxy', process.env.TRUST_PROXY || false);
 
@@ -386,6 +396,54 @@ app.get('/api/admin/movie-requests', requireSession(database), requireAdmin, (re
   });
 });
 
+app.get('/api/admin/movie-requests/stats', requireSession(database), requireAdmin, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const statuses = ['pending', 'approved', 'rejected', 'added'];
+  const counts = {};
+  for (const status of statuses) counts[status] = countMovieRequests(database, { requestStatus: status });
+  res.json({
+    total: countMovieRequests(database),
+    pending: counts.pending,
+    approved: counts.approved,
+    rejected: counts.rejected,
+    added: counts.added,
+  });
+});
+
+app.get('/api/admin/movie-requests/events', requireSession(database), requireAdmin, (req, res) => {
+  // EventSource cannot send custom headers; the session cookie (HttpOnly, Secure, SameSite)
+  // and the admin check above are the security boundary for this stream.
+  if (req.headers.origin && req.headers.origin !== `${req.protocol}://${req.get('host')}`) {
+    // Allow same-origin only; EventSource sends Origin in browsers.
+    const originHost = (() => { try { return new URL(req.headers.origin).host; } catch { return null; } })();
+    if (originHost !== req.get('host')) return res.status(403).end();
+  }
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+  const client = { res, userId: req.user.id };
+  sseClients.add(client);
+  res.write(': connected\n\n');
+
+  const heartbeat = setInterval(() => {
+    try { res.write(': ping\n\n'); }
+    catch (error) { cleanup(); }
+  }, 15000);
+
+  let cleaned = false;
+  function cleanup() {
+    if (cleaned) return;
+    cleaned = true;
+    clearInterval(heartbeat);
+    sseClients.delete(client);
+    try { res.end(); } catch {}
+  }
+  req.on('close', cleanup);
+  req.on('error', cleanup);
+});
+
 app.get('/api/admin/users', requireSession(database), requireAdmin, (req, res) => {
   const limit = Math.max(1, Math.min(Number(req.query.limit) || 50, 100));
   const offset = Math.max(0, Number(req.query.offset) || 0);
@@ -402,6 +460,7 @@ app.post('/api/admin/movie-requests/:id/status', requireSession(database), requi
   const result = setMovieRequestStatus(database, id, status);
   if (!result) return res.status(404).json({ error: 'Demande introuvable.' });
   logActivity(database, { userId: req.user.id, action: 'movie_request_status_changed', targetType: 'movie_request', targetId: String(id) });
+  broadcastSse('movie-request-updated', { id, status });
   res.json({ ok: true });
 });
 
@@ -465,7 +524,6 @@ app.post('/api/demande', asyncHandler(async (req, res) => {
   const note = clean(body.note, 300);
 
   if (title.length < 2) return res.status(400).json({ error: 'Indique le titre du film.' });
-  if (who.length < 1) return res.status(400).json({ error: 'Indique ton prénom.' });
   if (year && !(/^\d{4}$/.test(year) && +year >= 1888 && +year <= new Date().getFullYear() + 2)) {
     return res.status(400).json({ error: 'L\'année doit contenir 4 chiffres (ex. 1999).' });
   }
@@ -489,6 +547,12 @@ app.post('/api/demande', asyncHandler(async (req, res) => {
     action: 'movie_request_created',
     targetType: 'movie_request',
     targetId: String(request.id),
+  });
+
+  broadcastSse('movie-request-created', {
+    id: request.id,
+    title: request.title,
+    createdAt: request.created_at,
   });
 
   const sent = await attemptMovieRequest(request.id);
@@ -539,6 +603,10 @@ const httpServer = app.listen(PORT, '0.0.0.0', () => {
   recoverInterruptedMovieMails(database);
   setImmediate(() => { processPendingMovieRequests().catch((error) => console.error('[mail] reprise interrompue :', error.message)); });
 });
+
+httpServer.timeout = 0;
+httpServer.keepAliveTimeout = 120000;
+httpServer.headersTimeout = 125000;
 
 setInterval(() => {
   try {

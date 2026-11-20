@@ -1308,3 +1308,7 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
   }
   .sk::after { display: none; }
 }
+
+/* mise en évidence d'une demande signalée par notification */
+tr.row-highlight { background: color-mix(in srgb, var(--info) 18%, transparent); transition: background 1.6s ease; }
+tr.row-highlight td { background: inherit; }

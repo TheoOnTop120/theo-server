@@ -87,6 +87,7 @@ function stateRow(kind, title, text, action) {
 // ------------------------------------------------------------ une ligne de demande
 function buildRow(request, index) {
   const row = document.createElement('tr');
+  row.id = `request-row-${request.id}`;
   row.className = 'row-in';
   row.style.setProperty('--i', String(Math.min(index, 20)));
 
@@ -161,6 +162,7 @@ function buildRow(request, index) {
       current = next;
       statusSelect.dataset.status = next;
       notify('ok', `« ${request.title} » : ${REQUEST_LABELS[next].toLowerCase()}.`);
+      loadStats();
     } catch (error) {
       statusSelect.value = current;
       showError(error.message);
@@ -207,6 +209,7 @@ function buildRow(request, index) {
         await api(`/api/admin/movie-requests/${request.id}/retry-mail`, { method: 'POST' });
         notify('ok', `Nouvel essai d’envoi lancé pour « ${request.title} ».`);
         await loadRequests();
+        await loadStats();
       } catch (error) {
         showError(error.message);
         notify('err', error.message);
@@ -276,6 +279,54 @@ async function loadRequests() {
   }
 }
 
+async function loadStats() {
+  try {
+    const data = await api('/api/admin/movie-requests/stats');
+    const set = (id, value) => { const n = byId(id); if (n) n.textContent = String(value ?? 0); };
+    set('stat-total', data.total);
+    set('stat-pending', data.pending);
+    set('stat-approved', data.approved);
+    set('stat-rejected', data.rejected);
+  } catch (error) {
+    // ignore; list loading handles errors
+  }
+}
+
+function openRequestRow(id) {
+  const row = byId(`request-row-${id}`);
+  if (row) {
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    row.classList.add('row-highlight');
+    setTimeout(() => row.classList.remove('row-highlight'), 2200);
+  } else {
+    loadRequests();
+  }
+}
+
+let eventSource = null;
+const seenEvents = new Set();
+function connectEvents() {
+  if (eventSource || typeof EventSource === 'undefined') return;
+  eventSource = new EventSource('/api/admin/movie-requests/events', { withCredentials: true });
+  eventSource.addEventListener('open', () => { loadRequests(); loadStats(); });
+  eventSource.addEventListener('movie-request-created', (event) => {
+    let data = {};
+    try { data = JSON.parse(event.data); } catch { return; }
+    if (data.id && seenEvents.has(data.id)) return;
+    if (data.id) seenEvents.add(data.id);
+    UI.toast('info', `Nouvelle demande : « ${data.title || 'film'} »`, 6500, () => openRequestRow(data.id));
+    loadRequests();
+    loadStats();
+  });
+  eventSource.addEventListener('movie-request-updated', () => {
+    loadRequests();
+    loadStats();
+  });
+  eventSource.onerror = () => {
+    // EventSource reconnects automatically; nothing to do here.
+  };
+}
+
 async function init() {
   try {
     const data = await api('/api/auth/me');
@@ -283,6 +334,8 @@ async function init() {
     sessionStorage.setItem(csrfKey, data.csrfToken);
     byId('admin-user').textContent = `Connecté en tant que ${data.user.displayName}`;
     await loadRequests();
+    await loadStats();
+    connectEvents();
   } catch {
     location.assign('/connexion');
   }

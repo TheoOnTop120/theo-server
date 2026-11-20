@@ -3,6 +3,13 @@ services:
     build: .
     container_name: theo-server
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file: .env
     environment:
       TZ: Europe/Brussels

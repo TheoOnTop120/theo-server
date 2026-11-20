@@ -36,15 +36,15 @@
       <div class="form-card">
         <form id="film-form" novalidate>
           <div class="row">
-            <label><span>Titre du film <small>*</small></span>
+            <label><span>Titre du film</span>
               <input name="title" type="text" required maxlength="120" autocomplete="off" placeholder="Ex. Interstellar">
             </label>
             <label><span>Année <small>(facultatif)</small></span>
               <input name="year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="2014">
             </label>
           </div>
-          <label><span>Ton prénom <small>*</small></span>
-            <input name="name" type="text" required maxlength="60" autocomplete="off" placeholder="Pour que je sache qui demande">
+          <label><span>Ton prénom <small>(facultatif)</small></span>
+            <input name="name" type="text" maxlength="60" autocomplete="off" placeholder="Pour que je sache qui demande">
           </label>
           <label><span>Ton adresse e-mail <small>(facultatif)</small></span>
             <input name="email" type="email" maxlength="254" autocomplete="email" placeholder="Pour te tenir informé">
@@ -53,7 +53,6 @@
             <textarea name="note" maxlength="300" placeholder="Version, langue, sous-titres…"></textarea>
             <span class="field-foot"><span class="counter" id="note-count" aria-hidden="true">0/300</span></span>
           </label>
-          <p class="field-note"><small>Les champs marqués * sont obligatoires.</small></p>
           <div class="hp" aria-hidden="true">
             <label>Ne pas remplir <input name="website" type="text" tabindex="-1" autocomplete="off"></label>
           </div>

@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js",
-    "lint": "node --check server.js && node --check public/app.js && node --check public/admin.js && node --check src/db.js && node --check src/migrations.js && node --check src/repositories.js && node --check src/auth.js && node --check src/movie-mail.js && node --check scripts/backup-db.js && node --check scripts/restore-db.js && node --check scripts/create-admin.js && node --check test/sqlite.test.js && node --check test/backup.test.js && node --check test/movie-mail.test.js && node --check test/auth.test.js && node --check test/restore.test.js",
+    "lint": "node --check server.js && node --check public/app.js && node --check public/admin.js && node --check src/db.js && node --check src/migrations.js && node --check src/repositories.js && node --check src/auth.js && node --check src/movie-mail.js && node --check scripts/backup-db.js && node --check scripts/restore-db.js && node --check scripts/create-admin.js && node --check test/sqlite.test.js && node --check test/backup.test.js && node --check test/movie-mail.test.js && node --check test/auth.test.js && node --check test/restore.test.js && node --check test/routes.test.js",
     "backup:db": "node scripts/backup-db.js",
     "restore:db": "node scripts/restore-db.js",
     "admin:create": "node scripts/create-admin.js"

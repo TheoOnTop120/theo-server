@@ -406,6 +406,10 @@ function pruneUptimeChecks(database, retentionDays = 90) {
   return database.prepare('DELETE FROM uptime_checks WHERE checked_at < ?').run(cutoff).changes;
 }
 
+function pruneExpiredSessions(database, now = nowIso()) {
+  return database.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now).changes;
+}
+
 function registerRuntimeInstance(database, id, now = nowIso()) {
   return transaction(database, () => {
     database.prepare('DELETE FROM runtime_instances WHERE heartbeat_at < ?')
@@ -534,6 +538,7 @@ module.exports = {
   getOrCreateInternalKey,
   redactExpiredPersonalData,
   pruneUptimeChecks,
+  pruneExpiredSessions,
   registerRuntimeInstance,
   heartbeatRuntimeInstance,
   releaseRuntimeInstance,

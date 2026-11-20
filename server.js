@@ -1,4 +1,5 @@
 'use strict';
+const backgroundTimers = [];
 
 const express = require('express');
 const nodemailer = require('nodemailer');
@@ -28,6 +29,7 @@ const {
   countActiveAdmins,
   disableUser,
   revokeUserSessions,
+  getActiveSession,
   setServicePermission,
   deleteServicePermission,
   getOrCreateInternalKey,
@@ -39,6 +41,7 @@ const {
   countAuthFailures,
   redactExpiredPersonalData,
   pruneUptimeChecks,
+  pruneExpiredSessions,
   anonymizeLegacyRequestIps,
 } = require('./src/repositories');
 const {
@@ -259,13 +262,34 @@ const sseClients = new Set();
 function broadcastSse(event, data) {
   const message = `id: ${data && data.id ? data.id : Date.now()}\nevent: ${event}\ndata: ${JSON.stringify(data || {})}\n\n`;
   for (const client of [...sseClients]) {
+    const session = getActiveSession(database, client.sessionId);
+    if (!session || session.role !== 'admin' || session.active !== 1) { closeSseClients((c) => c === client); continue; }
     try { client.res.write(message); }
     catch (error) { sseClients.delete(client); try { client.res.end(); } catch {} }
   }
 }
 
+function closeSseClients(predicate) {
+  for (const client of [...sseClients]) {
+    if (!predicate || predicate(client)) {
+      try { if (client.heartbeat) clearInterval(client.heartbeat); } catch {}
+      sseClients.delete(client);
+      try { client.res.end(); } catch {}
+    }
+  }
+}
+function closeSseClientsForUser(userId) {
+  closeSseClients((client) => client.userId === userId);
+}
+
 app.disable('x-powered-by');
 app.set('trust proxy', process.env.TRUST_PROXY || false);
+
+app.use((req, res, next) => {
+  req.id = crypto.randomUUID();
+  res.setHeader('X-Request-Id', req.id);
+  next();
+});
 
 app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy',
@@ -327,6 +351,7 @@ app.get('/api/auth/me', requireSession(database), (req, res) => {
 app.post('/api/auth/logout', requireSession(database), requireCsrf(), (req, res) => {
   const { revokeSession } = require('./src/repositories');
   revokeSession(database, req.session.id);
+  closeSseClientsForUser(req.user.id);
   clearSessionCookie(res);
   logActivity(database, { userId: req.user.id, action: 'logout' });
   res.json({ ok: true });
@@ -423,12 +448,16 @@ app.get('/api/admin/movie-requests/events', requireSession(database), requireAdm
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
-  const client = { res, userId: req.user.id };
+  const client = { res, userId: req.user.id, sessionId: req.session.id, heartbeat: null };
   sseClients.add(client);
   res.write(': connected\n\n');
 
-  const heartbeat = setInterval(() => {
-    try { res.write(': ping\n\n'); }
+  client.heartbeat = setInterval(() => {
+    try {
+      const session = getActiveSession(database, client.sessionId);
+      if (!session || session.role !== 'admin' || session.active !== 1) { cleanup(); return; }
+      res.write(': ping\n\n');
+    }
     catch (error) { cleanup(); }
   }, 15000);
 
@@ -436,7 +465,7 @@ app.get('/api/admin/movie-requests/events', requireSession(database), requireAdm
   function cleanup() {
     if (cleaned) return;
     cleaned = true;
-    clearInterval(heartbeat);
+    if (client.heartbeat) clearInterval(client.heartbeat);
     sseClients.delete(client);
     try { res.end(); } catch {}
   }
@@ -471,7 +500,7 @@ app.post('/api/admin/movie-requests/:id/retry-mail', requireSession(database), r
   }
   const sent = await attemptMovieRequest(id);
   logActivity(database, { userId: req.user.id, action: 'movie_mail_retried', targetType: 'movie_request', targetId: String(id) });
-  res.status(202).json({ ok: true, mailStatus: sent.ok ? 'sent' : sent.uncertain ? 'uncertain' : 'failed' });
+  res.status(202).json({ ok: true, mailStatus: sent.ok ? 'sent' : sent.status === 'uncertain' ? 'uncertain' : 'failed' });
 }));
 
 app.post('/api/admin/users', requireSession(database), requireCsrf(), requireAdmin, asyncHandler(async (req, res) => {
@@ -495,6 +524,7 @@ app.post('/api/admin/users/:id/disable', requireSession(database), requireCsrf()
   if (target.role === 'admin' && countActiveAdmins(database) <= 1) return res.status(409).json({ error: 'Le dernier administrateur ne peut pas être désactivé.' });
   disableUser(database, id);
   revokeUserSessions(database, id);
+  closeSseClientsForUser(id);
   logActivity(database, { userId: req.user.id, action: 'user_disabled', targetType: 'user', targetId: String(id) });
   res.json({ ok: true });
 });
@@ -560,7 +590,7 @@ app.post('/api/demande', asyncHandler(async (req, res) => {
   return res.status(202).json({
     ok: true,
     stored: true,
-    mailStatus: sent.ok ? 'sent' : sent.uncertain ? 'uncertain' : sent.claimed ? 'failed' : 'pending',
+    mailStatus: sent.ok ? 'sent' : sent.status === 'uncertain' ? 'uncertain' : sent.claimed ? 'failed' : 'pending',
     message: sent.ok
       ? 'Demande enregistrée et notification envoyée.'
       : 'Demande enregistrée. La notification sera retentée ou examinée par un administrateur.',
@@ -587,13 +617,37 @@ app.use((req, res) => {
 });
 app.use((err, req, res, next) => { // JSON invalide, corps trop gros...
   if (res.headersSent) return next(err);
-  res.status(err.status || 400).json({ error: 'Requête invalide.' });
+  const status = Number.isInteger(err?.status)
+    ? err.status
+    : (err?.type === 'entity.too.large' ? 413 : 500);
+  const requestId = req?.id || '-';
+  const logPayload = {
+    ts: new Date().toISOString(),
+    level: status >= 500 ? 'error' : 'warn',
+    type: err?.name || 'Error',
+    status,
+    requestId,
+    method: req?.method,
+    path: req?.originalUrl,
+    message: String(err?.message || err || '').slice(0, 500),
+  };
+  if (status >= 500) console.error(JSON.stringify(logPayload));
+  else console.warn(JSON.stringify(logPayload));
+  const message = status >= 500 ? 'Erreur interne.' : 'Requête invalide.';
+  res.status(status).json({ error: message });
 });
 
 // ---------------------------------------------------------------- démarrage
 loadServices();
 checkAll();
-setInterval(checkAll, CHECK_INTERVAL_MS).unref();
+setImmediate(() => {
+  try {
+    redactExpiredPersonalData(database, 365);
+    pruneUptimeChecks(database, 90);
+    pruneExpiredSessions(database);
+  } catch (error) { console.error('[privacy] startup cleanup failed:', error.message); }
+});
+backgroundTimers.push(setInterval(checkAll, CHECK_INTERVAL_MS).unref());
 
 const httpServer = app.listen(PORT, '0.0.0.0', () => {
   console.log(`Theo Server à l'écoute sur le port ${PORT} — ${siteConfig.services.length} service(s)`);
@@ -608,7 +662,7 @@ httpServer.timeout = 0;
 httpServer.keepAliveTimeout = 120000;
 httpServer.headersTimeout = 125000;
 
-setInterval(() => {
+backgroundTimers.push(setInterval(() => {
   try {
     if (!heartbeatRuntimeInstance(database, runtimeInstanceId)) {
       console.error('[runtime] database lease lost; stopping');
@@ -618,29 +672,58 @@ setInterval(() => {
     console.error('[runtime] database lease heartbeat failed:', error.message);
     process.exit(1);
   }
-}, 20 * 1000).unref();
+}, 20 * 1000).unref());
 
 let shuttingDown = false;
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    console.log(`[shutdown] signal ${signal} received; stopping gracefully`);
+    for (const timer of backgroundTimers) { try { clearInterval(timer); } catch {} }
+    closeAllSseClients();
+    try { httpServer.closeIdleConnections?.(); } catch {}
+
+    const forceTimer = setTimeout(() => {
+      console.error('[shutdown] forced exit after timeout');
+      try { httpServer.closeAllConnections?.(); } catch {}
+      try { releaseRuntimeInstance(database, runtimeInstanceId); } catch {}
+      try { database.close(); } catch {}
+      process.exit(1);
+    }, 10_000);
+    forceTimer.unref();
+
     httpServer.close(() => {
-      try { releaseRuntimeInstance(database, runtimeInstanceId); } finally { database.close(); }
+      clearTimeout(forceTimer);
+      try { releaseRuntimeInstance(database, runtimeInstanceId); } finally { try { database.close(); } catch {} }
       process.exit(0);
     });
-    setTimeout(() => process.exit(1), 10_000).unref();
   });
 }
 
-setInterval(() => {
-  processPendingMovieRequests().catch((error) => console.error('[mail] worker failure:', error.message));
-}, 30 * 1000).unref();
+function closeAllSseClients() {
+  closeSseClients();
+}
 
-setInterval(() => {
+backgroundTimers.push(setInterval(() => {
+  processPendingMovieRequests().catch((error) => console.error('[mail] worker failure:', error.message));
+}, 30 * 1000).unref());
+
+backgroundTimers.push(setInterval(() => {
   try {
     redactExpiredPersonalData(database, 365);
     pruneUptimeChecks(database, 90);
+    pruneExpiredSessions(database);
   }
   catch (error) { console.error('[privacy] retention cleanup failed:', error.message); }
-}, 24 * 60 * 60 * 1000).unref();
+}, 24 * 60 * 60 * 1000).unref());
+
+process.on('uncaughtException', (error) => {
+  console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'fatal', type: 'uncaughtException', message: String(error?.message || error).slice(0, 500) }));
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', type: 'unhandledRejection', message: String(reason?.message || reason).slice(0, 500) }));
+  process.exit(1);
+});

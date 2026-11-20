@@ -465,6 +465,7 @@ app.post('/api/demande', asyncHandler(async (req, res) => {
   const note = clean(body.note, 300);
 
   if (title.length < 2) return res.status(400).json({ error: 'Indique le titre du film.' });
+  if (who.length < 1) return res.status(400).json({ error: 'Indique ton prénom.' });
   if (year && !(/^\d{4}$/.test(year) && +year >= 1888 && +year <= new Date().getFullYear() + 2)) {
     return res.status(400).json({ error: 'L\'année doit contenir 4 chiffres (ex. 1999).' });
   }

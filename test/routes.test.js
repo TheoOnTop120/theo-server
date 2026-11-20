@@ -192,7 +192,7 @@ test('Express routes enforce visibility, sessions, permissions, admin and stored
 
     smtpFail = true;
     const requestMailFail = await callRoute(harness.app, 'POST', '/api/demande', {
-      body: { openedAt: 0, title: 'Mail retry', year: '', name: '', email: '' },
+      body: { openedAt: 0, title: 'Mail retry', year: '', name: 'Tester', email: '' },
       ip: '198.51.100.41',
     });
     assert.equal(requestMailFail.res.statusCode, 202);

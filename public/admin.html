@@ -2,44 +2,72 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#080b10">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Cdefs%3E%3ClinearGradient%20id=%27g%27%20x1=%270%27%20y1=%270%27%20x2=%271%27%20y2=%271%27%3E%3Cstop%20offset=%270%27%20stop-color=%27%235eead4%27/%3E%3Cstop%20offset=%271%27%20stop-color=%27%23818cf8%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%279%27%20fill=%27url(%23g)%27/%3E%3Crect%20x=%277%27%20y=%278%27%20width=%2718%27%20height=%277%27%20rx=%272.2%27%20fill=%27%2306141a%27%20fill-opacity=%27.9%27/%3E%3Crect%20x=%277%27%20y=%2717%27%20width=%2718%27%20height=%277%27%20rx=%272.2%27%20fill=%27%2306141a%27%20fill-opacity=%27.9%27/%3E%3Ccircle%20cx=%2710.8%27%20cy=%2711.5%27%20r=%271.2%27%20fill=%27%235eead4%27/%3E%3Ccircle%20cx=%2710.8%27%20cy=%2720.5%27%20r=%271.2%27%20fill=%27%235eead4%27/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<script>
+(function(){try{var t=localStorage.getItem('theo-theme');if(!t){t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();
+</script>
 <title>Administration · Theo Server</title>
 </head>
 <body data-page="admin">
+<a class="skip" href="#main">Aller au contenu</a>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="/"><span class="logo" aria-hidden="true">🖥️</span><span data-sitename>Theo Server</span></a>
-    <nav aria-label="Navigation principale"><a href="/">Accueil</a><button class="nav-button" id="logout" type="button" title="Se déconnecter">Déconnexion</button></nav>
+    <a class="brand" href="/"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="tsg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#818cf8"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#tsg)"/><rect x="7" y="8" width="18" height="7" rx="2.2" fill="#06141a" fill-opacity=".9"/><rect x="7" y="17" width="18" height="7" rx="2.2" fill="#06141a" fill-opacity=".9"/><circle cx="10.8" cy="11.5" r="1.2" fill="#5eead4"/><circle cx="10.8" cy="20.5" r="1.2" fill="#5eead4"/><rect x="14.5" y="10.9" width="7.5" height="1.2" rx=".6" fill="#fff" fill-opacity=".38"/><rect x="14.5" y="19.9" width="7.5" height="1.2" rx=".6" fill="#fff" fill-opacity=".38"/></svg></span><span data-sitename>Theo Server</span></a>
+    <div class="top-actions">
+      <nav aria-label="Navigation principale">
+        <a href="/"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg><span>Accueil</span></a>
+        <a href="/demande"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M7 3v18M17 3v18M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/></svg><span>Demander<span class="opt"> un film</span></span></a>
+        <a href="/admin.html" aria-current="page"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.5 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/></svg><span>Admin</span></a>
+        <button class="nav-button" id="logout" type="button" title="Se déconnecter"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h3"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span>Déconnexion</span></button>
+      </nav>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Changer de thème" title="Changer de thème"><svg class="ico i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="ico i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    </div>
   </div>
 </header>
-<main>
+<main id="main">
   <div class="wrap">
-    <h1>Demandes de films</h1>
-    <p class="lead" id="admin-user">Chargement du compte…</p>
+    <div class="page-head">
+      <div>
+        <h1>Demandes de films</h1>
+        <p class="lead" id="admin-user">Chargement du compte…</p>
+      </div>
+    </div>
     <div class="admin-toolbar">
       <label><span>Statut demande</span>
-        <select id="request-status"><option value="">Tous</option><option>pending</option><option>approved</option><option>rejected</option><option>added</option></select>
+        <select id="request-status"><option value="">Tous</option><option value="pending">En attente</option><option value="approved">Approuvée</option><option value="rejected">Refusée</option><option value="added">Ajoutée</option></select>
       </label>
       <label><span>Statut e-mail</span>
-        <select id="mail-status"><option value="">Tous</option><option>pending</option><option>sending</option><option>sent</option><option>failed</option><option>cancelled</option></select>
+        <select id="mail-status"><option value="">Tous</option><option value="pending">En attente</option><option value="sending">Envoi en cours</option><option value="sent">Envoyé</option><option value="failed">Échec</option><option value="cancelled">Annulé</option></select>
       </label>
+      <button class="icon-btn" id="refresh" type="button" aria-label="Actualiser la liste" title="Actualiser"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12A9 9 0 0 1 18.5 5.8L21 8"/><path d="M21 3v5h-5"/></svg></button>
     </div>
     <div id="admin-msg" class="msg err" role="status" hidden></div>
-    <div class="table-scroll">
+    <div class="table-scroll" id="table-wrap">
       <table class="request-table">
         <thead><tr><th>Date</th><th>Titre</th><th>Demandeur</th><th>E-mail</th><th>Demande</th><th>Notification</th><th>Action</th></tr></thead>
-        <tbody id="requests"><tr><td colspan="7">Chargement…</td></tr></tbody>
+        <tbody id="requests" aria-busy="true">
+          <tr class="sk-row"><td class="sk-cell" colspan="7"><span class="sk"></span></td></tr>
+          <tr class="sk-row"><td class="sk-cell" colspan="7"><span class="sk"></span></td></tr>
+          <tr class="sk-row"><td class="sk-cell" colspan="7"><span class="sk"></span></td></tr>
+          <tr class="sk-row"><td class="sk-cell" colspan="7"><span class="sk"></span></td></tr>
+          <tr class="sk-row"><td class="sk-cell" colspan="7"><span class="sk"></span></td></tr>
+        </tbody>
       </table>
     </div>
     <div class="pagination">
-      <button class="btn ghost" id="previous" type="button" aria-label="Page précédente">←</button>
+      <button class="btn ghost" id="previous" type="button" aria-label="Page précédente"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg></button>
       <span id="page-label">Page 1</span>
-      <button class="btn ghost" id="next" type="button" aria-label="Page suivante">→</button>
+      <button class="btn ghost" id="next" type="button" aria-label="Page suivante"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
     </div>
   </div>
 </main>
 <footer><div class="wrap"><span><span data-sitename>Theo Server</span> · administration</span></div></footer>
+<script src="/app.js"></script>
 <script src="/admin.js"></script>
 </body>
 </html>

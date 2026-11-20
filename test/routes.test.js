@@ -182,6 +182,9 @@ test('Express routes enforce visibility, sessions, permissions, admin and stored
     assert.equal(adminHistory.res.statusCode, 200);
     assert.equal(adminHistory.res.body.limit, 1);
 
+    const sseAnonymous = await callRoute(harness.app, 'GET', '/api/admin/movie-requests/events');
+    assert.equal(sseAnonymous.res.statusCode, 401);
+
     smtpFail = false;
     const requestOk = await callRoute(harness.app, 'POST', '/api/demande', {
       body: { openedAt: 0, title: 'Film saved', year: '2020', name: 'Viewer', email: 'viewer@example.com' },
@@ -201,6 +204,11 @@ test('Express routes enforce visibility, sessions, permissions, admin and stored
     const stored = repositories.listMovieRequests(database, 10);
     assert.equal(stored.length, 2);
     assert.equal(stored.find((item) => item.title === 'Mail retry').mail_attempt_count, 1);
+
+    const stats = await callRoute(harness.app, 'GET', '/api/admin/movie-requests/stats', { headers: { cookie: adminCookie } });
+    assert.equal(stats.res.statusCode, 200);
+    assert.equal(stats.res.body.total, 2);
+    assert.equal(stats.res.body.pending, 2);
   } finally {
     Module._load = originalLoad;
   }

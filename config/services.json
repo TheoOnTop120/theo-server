@@ -26,6 +26,17 @@
       "check": "http://code-server:8080/healthz"
     },
     {
+      "id": "code-public",
+      "public": true,
+      "name": "Code Server Public",
+      "icon": "🌐",
+      "color": "#3b82f6",
+      "short": "VS Code public dans le navigateur.",
+      "description": "Une instance publique de Code Server : éditeur VS Code accessible depuis n'importe quel navigateur, avec mot de passe. Accès public.",
+      "url": "https://code-public.theoserver.duckdns.org",
+      "check": "http://code-server-public:8080/healthz"
+    },
+    {
       "id": "chromium",
       "public": false,
       "name": "Chromium distant",
